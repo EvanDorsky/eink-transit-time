@@ -13,6 +13,8 @@
 //              LIRR platform -> LIRR to Jamaica -> AirTrain
 //   C_A        C to the transfer station, transfer to a Howard Beach-bound A
 //              -> AirTrain from Howard Beach
+//   WALK_A     walk to the transfer station's A/C platform -> the same A
+//              (what still works when the C skips the home station)
 //   UBER       pickup wait + Waze driving time (pushed from HA)
 // A route that isn't running (e.g. no LIRR service at the home station on
 // weekends) simply produces no option.
@@ -33,12 +35,12 @@ struct PairList {
 // Adds a pair, keeping the FLIGHT_MAX_PAIRS earliest departures
 void pairAdd(PairList *list, time_t from, time_t to);
 
-enum FlightRoute { FR_WALK_LIRR, FR_C_LIRR, FR_C_A, FR_UBER };
+enum FlightRoute { FR_WALK_LIRR, FR_C_LIRR, FR_C_A, FR_WALK_A, FR_UBER };
 
 struct FlightOption {
   FlightRoute route;
   int totalMin;  // leave now -> at the JFK terminals, minutes (rounded up)
-  time_t leg1;   // first train to catch (C or LIRR), 0 if none
+  time_t leg1;   // first train to catch (C, LIRR or A), 0 if none
   time_t leg2;   // second train (LIRR or A), 0 if none
 };
 
@@ -51,8 +53,8 @@ struct FlightInputs {
   int uberDriveMin;       // Waze driving minutes, -1 if unknown
 };
 
-// Fills `out` with every route that's currently possible, fastest first.
-// Returns how many.
+// Fills `out` with the fastest FLIGHT_OPTIONS routes that are currently
+// possible, fastest first. Returns how many.
 int planFlight(const FlightInputs &in, time_t now,
                FlightOption out[FLIGHT_OPTIONS]);
 

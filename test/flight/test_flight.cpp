@@ -30,7 +30,8 @@ int main() {
   FlightOption o[FLIGHT_OPTIONS];
   FlightInputs in = {&c, &a, &l, 35};
   int n = planFlight(in, T0, o);
-  check(n == 4, "all four routes present");
+  // five candidates (Uber 40, C+A 46, walk+A 46, walk+LIRR 51, C+LIRR 51): the panel keeps four
+  check(n == FLIGHT_OPTIONS, "capped at FLIGHT_OPTIONS rows");
   for (int i = 1; i < n; i++) check(o[i - 1].totalMin <= o[i].totalMin, "sorted fastest first");
 
   for (int i = 0; i < n; i++) {
@@ -43,6 +44,9 @@ int main() {
       break;
     case FR_C_A: // C +8 -> +10 -> A +12 -> HB +34 -> +12 = 46
       check(o[i].leg1 == m(8) && o[i].leg2 == m(12) && o[i].totalMin == 46, "C+A: C +8, A +12, 46 min");
+      break;
+    case FR_WALK_A: // walk 12 -> first A >= +12 is +12 -> HB +34 -> +12 = 46
+      check(o[i].leg1 == m(12) && o[i].leg2 == 0 && o[i].totalMin == 46, "walk+A: A +12, 46 min");
       break;
     case FR_UBER:
       check(o[i].totalMin == 40, "Uber = 5 pickup + 35 drive");
@@ -61,11 +65,26 @@ int main() {
     if (o[i].route == FR_C_LIRR) { sawCL = true; check(o[i].leg2 == m(48), "misaligned C waits for the next LIRR"); }
   check(sawCL, "C+LIRR still offered when misaligned");
 
-  // No LIRR running (weekend) and no Uber data: only C+A
+  // No LIRR running (weekend) and no Uber data: the two A routes
   PairList empty = {};
   FlightInputs in3 = {&c, &a, &empty, -1};
   n = planFlight(in3, T0, o);
-  check(n == 1 && o[0].route == FR_C_A, "no LIRR rows when the LIRR isn't running");
+  check(n == 2 && o[0].route == FR_C_A && o[1].route == FR_WALK_A,
+        "no LIRR rows when the LIRR isn't running; C+A ahead of walk+A on a tie");
+
+  // The C skips the home station (weekend work): walking to the A is what's left
+  FlightInputs in4 = {&empty, &a, &empty, -1};
+  n = planFlight(in4, T0, o);
+  check(n == 1 && o[0].route == FR_WALK_A && o[0].totalMin == 46,
+        "C skipping home still leaves walk+A");
+
+  // Walking too late for the +12 A (now = +1): takes the +30 instead
+  n = planFlight(in4, m(1), o);
+  check(n == 1 && o[0].leg1 == m(30) && o[0].totalMin == 63, "walk+A waits for an A it can make");
+
+  // Nothing at all running and no Uber: no routes
+  FlightInputs none = {&empty, &empty, &empty, -1};
+  check(planFlight(none, T0, o) == 0, "no routes when nothing runs");
 
   // Labels
   FlightOption opt = {FR_C_LIRR, 51, m(8), m(25)};
@@ -73,6 +92,10 @@ int main() {
   flightLabel(opt, buf, sizeof(buf));
   printf("     label: \"%s\"\n", buf);
   check(strstr(buf, "{C} ") == buf && strstr(buf, "{LIRR} "), "label has route tokens");
+  FlightOption wa = {FR_WALK_A, 46, m(12), 0};
+  flightLabel(wa, buf, sizeof(buf));
+  printf("     label: \"%s\"\n", buf);
+  check(strstr(buf, "Walk {A} ") == buf, "walk+A label");
 
   // pairAdd keeps the earliest departures when full
   PairList big = {};

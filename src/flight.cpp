@@ -13,6 +13,9 @@
 static const int WALK_HOME_C_MIN = 5;
 static const int WALK_HOME_LIRR_MIN = 21;
 static const int WALK_XFER_MIN = 9;
+// home -> the transfer station's A/C platform on foot. An estimate, not routed:
+// on the long side, so the A it shows is one you can make.
+static const int WALK_HOME_XFER_A_MIN = 12;
 static const int AIRTRAIN_JAMAICA_MIN = 14;
 static const int AIRTRAIN_HOWARD_BEACH_MIN = 12;
 static const int UBER_PICKUP_MIN = 5;
@@ -42,8 +45,13 @@ static const TripPair *firstFrom(const PairList *list, time_t t) {
 
 static int minutesUp(time_t secs) { return (int)((secs + 59) / 60); }
 
+// Every route type can produce one option; the panel shows the fastest
+// FLIGHT_OPTIONS of them
+static const int FLIGHT_CANDIDATES = 5;
+
 int planFlight(const FlightInputs &in, time_t now,
-               FlightOption out[FLIGHT_OPTIONS]) {
+               FlightOption shown[FLIGHT_OPTIONS]) {
+  FlightOption out[FLIGHT_CANDIDATES];
   int n = 0;
 
   // Walk to the LIRR
@@ -86,10 +94,17 @@ int planFlight(const FlightInputs &in, time_t now,
   if (haveCL) out[n++] = bestCL;
   if (haveCA) out[n++] = bestCA;
 
+  // Walk to the transfer station and take the A there
+  if (const TripPair *a =
+          firstFrom(in.aTrain, now + WALK_HOME_XFER_A_MIN * 60)) {
+    time_t jfk = a->to + AIRTRAIN_HOWARD_BEACH_MIN * 60;
+    out[n++] = {FR_WALK_A, minutesUp(jfk - now), a->from, 0};
+  }
+
   if (in.uberDriveMin >= 0)
     out[n++] = {FR_UBER, UBER_PICKUP_MIN + in.uberDriveMin, 0, 0};
 
-  // fastest first (n <= 4: insertion sort)
+  // fastest first (n <= FLIGHT_CANDIDATES: insertion sort)
   for (int i = 1; i < n; i++) {
     FlightOption k = out[i];
     int j = i - 1;
@@ -99,6 +114,8 @@ int planFlight(const FlightInputs &in, time_t now,
     }
     out[j + 1] = k;
   }
+  if (n > FLIGHT_OPTIONS) n = FLIGHT_OPTIONS;
+  for (int i = 0; i < n; i++) shown[i] = out[i];
   return n;
 }
 
@@ -125,6 +142,10 @@ void flightLabel(const FlightOption &opt, char *out, size_t outLen) {
     clock(opt.leg1, a, sizeof(a));
     clock(opt.leg2, b, sizeof(b));
     snprintf(out, outLen, "{C} %s {A} %s", a, b);
+    break;
+  case FR_WALK_A:
+    clock(opt.leg1, a, sizeof(a));
+    snprintf(out, outLen, "Walk {A} %s", a);
     break;
   case FR_UBER:
     snprintf(out, outLen, "Uber");

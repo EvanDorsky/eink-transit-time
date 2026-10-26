@@ -43,6 +43,11 @@ static const TripPair *firstFrom(const PairList *list, time_t t) {
   return best;
 }
 
+bool lirrFeedStale(time_t lastFeedTs, time_t now, uint32_t uptimeSec) {
+  if (lastFeedTs <= 0) return uptimeSec >= (uint32_t)LIRR_STALE_SEC;
+  return now - lastFeedTs >= LIRR_STALE_SEC;
+}
+
 static int minutesUp(time_t secs) { return (int)((secs + 59) / 60); }
 
 // Every route type can produce one option; the panel shows the fastest

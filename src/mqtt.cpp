@@ -4,6 +4,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include "mqtt.h"
+#include "flight.h"
 #include "site.h"
 #include "log.h"
 #include "secrets.h"
@@ -35,6 +36,7 @@ static const char *TOPIC_PAUSE_STATE = "transit-display/pause/state";
 static const char *TOPIC_FLIGHT_SET = "transit-display/flight/set";
 static const char *TOPIC_FLIGHT_STATE = "transit-display/flight/state";
 static const char *TOPIC_FLIGHT_UBER = "transit-display/flight/uber";
+static const char *TOPIC_FLIGHT_LIRR_TT = "transit-display/flight/lirr_timetable";
 
 static WiFiClient mqttNet;
 static PubSubClient mqtt(mqttNet);
@@ -64,6 +66,8 @@ static int uberMin = -1;      // Waze drive time to JFK from HA, -1 = unknown
 
 bool mqttGetFlight() { return flightOn; }
 int mqttGetUberMin() { return uberMin; }
+static PairList lirrTimetable = {};
+const PairList *mqttGetLirrTimetable() { return &lirrTimetable; }
 
 void mqttSetFlight(bool on) {
   flightOn = on;
@@ -155,6 +159,24 @@ static void mqttCallback(char *topic, byte *payload, unsigned int len) {
     char *end = nullptr;
     long v = strtol(buf, &end, 10);
     uberMin = (len > 0 && end && *end == '\0' && v >= 0 && v < 600) ? (int)v : -1;
+    return;
+  }
+
+  if (strcmp(topic, TOPIC_FLIGHT_LIRR_TT) == 0) {
+    PairList tt = {};
+    char *p = buf;
+    while (*p) {
+      char *end = nullptr;
+      long long dep = strtoll(p, &end, 10);
+      if (end == p || *end != ':') break;
+      p = end + 1;
+      long long arr = strtoll(p, &end, 10);
+      if (end == p) break;
+      if (dep > 0 && arr > dep) pairAdd(&tt, (time_t)dep, (time_t)arr);
+      p = end;
+      while (*p == ' ') p++;
+    }
+    lirrTimetable = tt;
     return;
   }
 
@@ -322,6 +344,7 @@ static bool mqttConnect() {
   mqtt.subscribe(TOPIC_PAUSE_SET);
   mqtt.subscribe(TOPIC_FLIGHT_SET);
   mqtt.subscribe(TOPIC_FLIGHT_UBER);
+  mqtt.subscribe(TOPIC_FLIGHT_LIRR_TT);
   publishDiscovery();
   mqtt.publish(TOPIC_PAUSE_STATE, paused ? "ON" : "OFF", true);
   mqtt.publish(TOPIC_FLIGHT_STATE, flightOn ? "ON" : "OFF", true);

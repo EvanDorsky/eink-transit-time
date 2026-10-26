@@ -60,3 +60,8 @@ void mqttSetFlight(bool on);
 // Waze driving minutes to JFK, pushed (retained) by HA on
 // transit-display/flight/uber; -1 until one arrives.
 int mqttGetUberMin();
+// Scheduled LIRR trips home station -> Jamaica, pushed (retained) by HA on
+// transit-display/flight/lirr_timetable as "dep:arr dep:arr ..." epoch
+// seconds; empty until one arrives. Used only while the realtime feed is out.
+struct PairList;
+const PairList *mqttGetLirrTimetable();

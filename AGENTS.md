@@ -41,8 +41,8 @@ retained message there silently overrides the entities on the next reconnect.
 
 ## What HA feeds the display
 
-Two topics carry data that has no entity: the side-column **notices**, and
-the Uber drive time for flight mode. Publish them **retained** (so the display
+Three topics carry data that has no entity: the side-column **notices**, the
+Uber drive time for flight mode, and the LIRR timetable for flight mode. Publish them **retained** (so the display
 gets them as soon as it connects) from an automation with `mqtt.publish`. The
 formats are also documented in `include/mqtt.h`.
 
@@ -50,6 +50,42 @@ formats are also documented in `include/mqtt.h`.
 |---|---|---|
 | `transit-display/notify` | `{"items":[{"title":"Printing","text":"1h20 left","pct":42}]}` | Side column notices (rotate if several) |
 | `transit-display/flight/uber` | `23` | Flight mode only: the Uber row's drive minutes (`-1` or nothing = hidden) |
+| `transit-display/flight/lirr_timetable` | `1793021340:1793022180 1793022060:1793022900 ...` | Flight mode only: scheduled LIRR trips (epoch seconds, departure from your LIRR station : arrival at Jamaica), used only after the LIRR realtime feed has been stale for 4 hours. The side column then says "Using LIRR timetable" |
+
+**LIRR timetable.** The MTA's LIRR realtime feed sometimes freezes for a day or
+more while trains run. `ha/lirr_timetable.py` (stdlib Python) reads the LIRR
+static GTFS and prints the next trips in the payload format above. Copy it to
+`/config/python/`, add a `shell_command` and publish its output every 15
+minutes:
+
+```yaml
+# configuration.yaml (your LIRR station and Jamaica's GTFS stop ids)
+shell_command:
+  lirr_timetable: "python3 /config/python/lirr_timetable.py <your_stop_id> 102 16"
+```
+
+```yaml
+# automation
+triggers:
+  - trigger: time_pattern
+    minutes: "/15"
+  - trigger: homeassistant
+    event: start
+actions:
+  - action: shell_command.lirr_timetable
+    response_variable: tt
+    continue_on_error: true
+  - if:
+      - condition: template
+        value_template: "{{ tt is defined and tt.returncode == 0 and tt.stdout | length > 0 }}"
+    then:
+      - action: mqtt.publish
+        data:
+          topic: transit-display/flight/lirr_timetable
+          payload: "{{ tt.stdout }}"
+          retain: true
+mode: single
+```
 
 - The column is 92 px wide at 11 pt, so keep `title` and `text` to about 9
   characters. `pct` (0–100) adds a progress bar. An empty list clears the

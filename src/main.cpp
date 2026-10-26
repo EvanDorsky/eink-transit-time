@@ -156,6 +156,7 @@ struct EntityCtx {
 
 // Latest per-trip pairs for flight mode, refreshed on every good decode
 static PairList flightC, flightA, flightLirr;
+static time_t lirrFeedTs = 0; // newest LIRR realtime header timestamp seen
 
 static void addArrival(time_t *arr, size_t *count, time_t t) {
   if (*count < MAX_ARRIVALS) {
@@ -278,7 +279,10 @@ static bool lirrEntityCb(pb_istream_t *stream, const pb_field_t *field,
   return true;
 }
 
-static bool decodeLirr(const uint8_t *buf, size_t len, PairList *out) {
+// `feedTs` gets the feed's own header timestamp (0 if absent): how fresh the
+// data is, which a successful fetch alone doesn't say
+static bool decodeLirr(const uint8_t *buf, size_t len, PairList *out,
+                       time_t *feedTs) {
   transit_realtime_FeedMessage msg = transit_realtime_FeedMessage_init_default;
   msg.entity.funcs.decode = &lirrEntityCb;
   msg.entity.arg = out;
@@ -287,6 +291,7 @@ static bool decodeLirr(const uint8_t *buf, size_t len, PairList *out) {
     LOGB("lirr pb_decode failed: %s", PB_GET_ERROR(&stream));
     return false;
   }
+  *feedTs = msg.header.has_timestamp ? (time_t)msg.header.timestamp : 0;
   return true;
 }
 
@@ -621,12 +626,29 @@ static void drawArrivals(const Arrivals &arrivals) {
     firstDraw = true;
   }
   if (flight) {
-    FlightInputs in = {&flightC, &flightA, &flightLirr, mqttGetUberMin()};
+    // Live LIRR data unless the realtime feed has been out for 4+ hours; then
+    // HA's timetable, and the side column says so instead of rotating notices
+    bool lirrTt = lirrFeedStale(lirrFeedTs, time(nullptr), millis() / 1000);
+    static bool lastLirrTt = false;
+    if (lirrTt != lastLirrTt) {
+      lastLirrTt = lirrTt;
+      LOGB("lirr: %s", lirrTt ? "realtime feed out 4h+, using timetable" : "realtime feed back");
+    }
+    const PairList *ttList = mqttGetLirrTimetable();
+    Notice ttNote = {};
+    ttNote.pct = -1;
+    ttNote.count = 1;
+    if (lirrTt) {
+      snprintf(ttNote.title, sizeof(ttNote.title), "%s", ttList->n ? "Using LIRR" : "LIRR feed");
+      snprintf(ttNote.text, sizeof(ttNote.text), "%s", ttList->n ? "timetable" : "is down");
+    }
+    FlightInputs in = {&flightC, &flightA, lirrTt ? ttList : &flightLirr,
+                       mqttGetUberMin()};
     FlightOption opts[FLIGHT_OPTIONS];
     int n = planFlight(in, time(nullptr), opts);
     FlightRow rows[FLIGHT_OPTIONS];
     char key[384];
-    size_t pos = snprintf(key, sizeof(key), "F|%s", noteKey);
+    size_t pos = snprintf(key, sizeof(key), "F|%s|%s", lirrTt ? ttNote.title : "", noteKey);
     for (int i = 0; i < n; i++) {
       flightLabel(opts[i], rows[i].label, sizeof(rows[i].label));
       rows[i].minutes = opts[i].totalMin;
@@ -641,7 +663,8 @@ static void drawArrivals(const Arrivals &arrivals) {
     else display.setPartialWindow(0, 0, display.width(), display.height());
     display.firstPage();
     do {
-      renderFlight(display, rows, n, &wx, noteCount ? &note : nullptr);
+      renderFlight(display, rows, n, &wx,
+                   lirrTt ? &ttNote : (noteCount ? &note : nullptr));
     } while (display.nextPage());
     firstDraw = false;
     return;
@@ -972,8 +995,13 @@ void loop() {
   } else if (!lirrFresh || millis() - lastLirrFetch >= LIRR_REFRESH_MS) {
     lastLirrFetch = millis();
     PairList lirr = {};
-    if (fetchUrl(LIRR_URL) && decodeLirr(feedSink.buf, feedSink.len, &lirr)) {
-      if (!lirrFresh) LOGB("lirr: %d eastbound trains", lirr.n);
+    time_t ts = 0;
+    if (fetchUrl(LIRR_URL) &&
+        decodeLirr(feedSink.buf, feedSink.len, &lirr, &ts)) {
+      if (ts > lirrFeedTs) lirrFeedTs = ts;
+      if (!lirrFresh)
+        LOGB("lirr: %d eastbound trains, feed %lds old", lirr.n,
+             ts ? (long)(time(nullptr) - ts) : -1L);
       flightLirr = lirr;
       lirrFresh = true;
     }

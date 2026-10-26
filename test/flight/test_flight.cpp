@@ -103,5 +103,12 @@ int main() {
   bool earliest = true;
   for (int i = 0; i < big.n; i++) if (big.p[i].from > m(FLIGHT_MAX_PAIRS)) earliest = false;
   check(big.n == FLIGHT_MAX_PAIRS && earliest, "pairAdd keeps the earliest 16");
+  // LIRR realtime health: timetable only once the feed is 4 h old (or never seen in 4 h of uptime)
+  check(!lirrFeedStale(T0 - 60, T0, 100000), "fresh feed: live data");
+  check(!lirrFeedStale(T0 - LIRR_STALE_SEC + 1, T0, 100000), "just under 4 h: still live");
+  check(lirrFeedStale(T0 - LIRR_STALE_SEC, T0, 100000), "4 h old: timetable");
+  check(lirrFeedStale(T0 - 35 * 3600, T0, 100), "35 h old at boot: timetable right away");
+  check(!lirrFeedStale(0, T0, 600), "never fetched, 10 min up: wait");
+  check(lirrFeedStale(0, T0, LIRR_STALE_SEC), "never fetched in 4 h of uptime: timetable");
   printf("all flight tests passed\n");
 }

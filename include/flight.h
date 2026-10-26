@@ -53,6 +53,13 @@ struct FlightInputs {
   int uberDriveMin;       // Waze driving minutes, -1 if unknown
 };
 
+// LIRR realtime feed health. The display falls back to the timetable HA publishes
+// (transit-display/flight/lirr_timetable) only once the live feed has been out
+// for LIRR_STALE_SEC: its newest header timestamp is that old, or it has never
+// been fetched successfully in that long since boot.
+static const time_t LIRR_STALE_SEC = 4 * 3600;
+bool lirrFeedStale(time_t lastFeedTs, time_t now, uint32_t uptimeSec);
+
 // Fills `out` with the fastest FLIGHT_OPTIONS routes that are currently
 // possible, fastest first. Returns how many.
 int planFlight(const FlightInputs &in, time_t now,

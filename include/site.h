@@ -12,17 +12,19 @@
 #ifndef TRANSIT_SUBWAY_FEED
 #define TRANSIT_SUBWAY_FEED "nyct%2Fgtfs-ace"
 #endif
-// Route shown normally, and the one shown when it isn't running (late nights
-// the C stops and the A runs local through the same platforms)
+// A second feed fetched every 30 s for other lines that may stop here during
+// service changes (e.g. the F rerouted along the A/C). Any route stopping at
+// this station from either feed is shown when the primary isn't running.
+// Empty ("") turns it off.
+#ifndef TRANSIT_SUBWAY_FEED_EXTRA
+#define TRANSIT_SUBWAY_FEED_EXTRA "nyct%2Fgtfs-bdfm"
+#endif
+// Route shown normally. When none are coming, every other route stopping at
+// this station is shown instead (the A running local late nights, or a line
+// rerouted here), with per-time route letters if they mix.
 #ifndef TRANSIT_ROUTE_PRIMARY
 #define TRANSIT_ROUTE_PRIMARY "C"
 #endif
-#ifndef TRANSIT_ROUTE_FALLBACK
-#define TRANSIT_ROUTE_FALLBACK "A"
-#endif
-
-// Row labels, top to bottom. Keep them short (about 10 characters) so they
-// clear the minute numbers.
 #ifndef TRANSIT_LABEL_NORTH
 #define TRANSIT_LABEL_NORTH "Manhattan" // subway, N-bound platform
 #endif

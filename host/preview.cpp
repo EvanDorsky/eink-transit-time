@@ -1,6 +1,7 @@
 // Host-side preview: renders the display layout into a 1-bit canvas using
 // the exact same render.cpp + font bitmaps as the firmware, writes a PGM.
 //   preview [north] [south] [bus-west] [bus-east] [route-letter] [out.pgm]
+//     (ROUTES_N=AFA / ROUTES_S=FAF: per-time route bullets for mixed rows)
 //   preview --message "text" [out.pgm]
 //   preview --commute MINUTES [ROUTE] [out.pgm]
 //   preview --hourly [out.pgm]      (HOURLY_JSON= overrides the sample data)
@@ -90,8 +91,13 @@ int main(int argc, char **argv) {
     const char *busWest = argc > 3 ? argv[3] : "7,22";
     const char *busEast = argc > 4 ? argv[4] : "4,31";
     const char *route = argc > 5 ? argv[5] : "C";
-    renderArrivals(canvas, route, route, north, south, busWest, busEast, &wx,
-                   &note);
+    // Mixed-route rows: ROUTES_N / ROUTES_S = one letter per time ("AFA"),
+    // ROUTE_S = the south row's bullet when it differs from the north one
+    const char *routesN = getenv("ROUTES_N") ? getenv("ROUTES_N") : "";
+    const char *routesS = getenv("ROUTES_S") ? getenv("ROUTES_S") : "";
+    const char *routeS = getenv("ROUTE_S") ? getenv("ROUTE_S") : route;
+    renderArrivals(canvas, route, routeS, north, south, routesN, routesS,
+                   busWest, busEast, &wx, &note);
     if (argc > 6) out = argv[6];
   }
 

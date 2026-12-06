@@ -291,10 +291,29 @@ static void drawSideColumn(Adafruit_GFX &gfx, const WeatherInfo *wx,
   drawNotice(gfx, note, cx);
 }
 
+// Small route bullet in front of one arrival time, for rows that mix routes
+static const int16_t MINI_BULLET_R = 13;
+static void drawMiniBullet(Adafruit_GFX &gfx, char letter, int16_t cx,
+                           int16_t cy) {
+  char s[2] = {letter, 0};
+  gfx.fillCircle(cx, cy, MINI_BULLET_R, K_BLACK);
+  gfx.setFont(&HelveticaBold14pt7b);
+  gfx.setTextColor(K_WHITE);
+  int16_t tbx, tby;
+  uint16_t tbw, tbh;
+  gfx.getTextBounds(s, 0, 0, &tbx, &tby, &tbw, &tbh);
+  gfx.setCursor(cx - tbw / 2 - tbx, cy - tbh / 2 - tby);
+  gfx.print(s);
+  gfx.setTextColor(K_BLACK);
+}
+
 // Big right-aligned minute numbers with a small "min" at the margin, like
-// the real countdown clocks
+// the real countdown clocks. `routes` is "" for a single-route row ("3,8,15"),
+// or one route letter per time ("AFA") when the row mixes routes: each time
+// then gets its own small bullet and the commas go.
 static void printMinutesRight(Adafruit_GFX &gfx, const char *nums,
-                              int16_t baselineY, int16_t rightMargin) {
+                              const char *routes, int16_t baselineY,
+                              int16_t rightMargin, int16_t leftLimit = 0) {
   if (!nums[0]) return;
   int16_t tbx, tby;
   uint16_t tbw, tbh;
@@ -307,24 +326,66 @@ static void printMinutesRight(Adafruit_GFX &gfx, const char *nums,
   gfx.print("min");
 
   gfx.setFont(&HelveticaBold26pt7b);
-  gfx.getTextBounds(nums, 0, 0, &tbx, &tby, &tbw, &tbh);
-  gfx.setCursor(minX - 8 - tbw - tbx, baselineY);
-  gfx.print(nums);
+  if (!routes || !routes[0]) {
+    gfx.getTextBounds(nums, 0, 0, &tbx, &tby, &tbw, &tbh);
+    gfx.setCursor(minX - 8 - tbw - tbx, baselineY);
+    gfx.print(nums);
+    return;
+  }
+
+  // Mixed routes: split "3,7,12" and lay the times out right to left, each
+  // preceded by its route's small bullet, centred on the digits' height
+  const int16_t BULLET_GAP = 4, ITEM_GAP = 12;
+  char tmp[48];
+  snprintf(tmp, sizeof(tmp), "%s", nums);
+  const char *parts[3];
+  int16_t widths[3];
+  int n = 0;
+  for (char *tok = strtok(tmp, ","); tok && n < 3; tok = strtok(nullptr, ",")) {
+    gfx.getTextBounds(tok, 0, 0, &tbx, &tby, &tbw, &tbh);
+    widths[n] = tbw + tbx;
+    parts[n++] = tok;
+  }
+  // Too wide for the space right of the row label (three two-digit times):
+  // show the soonest trains that fit instead of running into the label
+  int16_t avail = minX - 8 - leftLimit;
+  while (n > 1) {
+    int16_t total = 0;
+    for (int i = 0; i < n; i++)
+      total += widths[i] + BULLET_GAP + 2 * MINI_BULLET_R + (i ? ITEM_GAP : 0);
+    if (total <= avail) break;
+    n--;
+  }
+  gfx.getTextBounds("0", 0, 0, &tbx, &tby, &tbw, &tbh);
+  int16_t cy = baselineY + tby + (int16_t)tbh / 2;
+  int16_t x = minX - 8;
+  size_t nr = strlen(routes);
+  for (int i = n - 1; i >= 0; i--) {
+    gfx.setFont(&HelveticaBold26pt7b);
+    x -= widths[i];
+    gfx.setCursor(x, baselineY);
+    gfx.print(parts[i]);
+    x -= BULLET_GAP + MINI_BULLET_R;
+    drawMiniBullet(gfx, (size_t)i < nr ? routes[i] : '?', x, cy);
+    x -= MINI_BULLET_R + ITEM_GAP;
+  }
 }
 
 // Left label plus the right-aligned minutes
 static void printArrivalRow(Adafruit_GFX &gfx, const char *label,
-                            const char *nums, int16_t baselineY,
-                            int16_t rightMargin) {
+                            const char *nums, const char *routes,
+                            int16_t baselineY, int16_t rightMargin) {
   gfx.setFont(&HelveticaBold26pt7b);
   gfx.setCursor(LABEL_X, baselineY);
   gfx.print(label);
-  printMinutesRight(gfx, nums, baselineY, rightMargin);
+  printMinutesRight(gfx, nums, routes, baselineY, rightMargin,
+                    gfx.getCursorX() + 12);
 }
 
 void renderArrivals(Adafruit_GFX &gfx, const char *routeNorth,
                     const char *routeSouth, const char *northRow,
-                    const char *southRow, const char *busWestRow,
+                    const char *southRow, const char *northRoutes,
+                    const char *southRoutes, const char *busWestRow,
                     const char *busEastRow, const WeatherInfo *wx,
                     const Notice *note) {
   gfx.fillScreen(K_WHITE);
@@ -342,10 +403,10 @@ void renderArrivals(Adafruit_GFX &gfx, const char *routeNorth,
   // Arrival rows stop short of the reserved weather column when weather is
   // available, and reclaim the full width when it isn't
   int16_t margin = (wx && wx->valid) ? WX_COL_W : 16;
-  printArrivalRow(gfx, TRANSIT_LABEL_NORTH, northRow, ROW_BASELINES[0], margin);
-  printArrivalRow(gfx, TRANSIT_LABEL_SOUTH, southRow, ROW_BASELINES[1], margin);
-  printArrivalRow(gfx, TRANSIT_LABEL_BUS_WEST, busWestRow, ROW_BASELINES[2], margin);
-  printArrivalRow(gfx, TRANSIT_LABEL_BUS_EAST, busEastRow, ROW_BASELINES[3], margin);
+  printArrivalRow(gfx, TRANSIT_LABEL_NORTH, northRow, northRoutes, ROW_BASELINES[0], margin);
+  printArrivalRow(gfx, TRANSIT_LABEL_SOUTH, southRow, southRoutes, ROW_BASELINES[1], margin);
+  printArrivalRow(gfx, TRANSIT_LABEL_BUS_WEST, busWestRow, "", ROW_BASELINES[2], margin);
+  printArrivalRow(gfx, TRANSIT_LABEL_BUS_EAST, busEastRow, "", ROW_BASELINES[3], margin);
 
   drawSideColumn(gfx, wx, note);
 }
@@ -483,7 +544,7 @@ void renderFlight(Adafruit_GFX &gfx, const FlightRow *rows, int count,
     drawFlightLabel(gfx, rows[i].label, 20, ROW_BASELINES[i]);
     char nums[8];
     snprintf(nums, sizeof(nums), "%d", rows[i].minutes);
-    printMinutesRight(gfx, nums, ROW_BASELINES[i], margin);
+    printMinutesRight(gfx, nums, "", ROW_BASELINES[i], margin);
   }
   drawSideColumn(gfx, wx, note);
 }

@@ -29,7 +29,7 @@ LABEL = re.compile(r"^[A-Za-z0-9 .,'&/()-]{1,14}$")
 OPTIONAL = {
     "TRANSIT_SUBWAY_FEED": (re.compile(r"^nyct%2Fgtfs(-[a-z]+)?$"), "MTA feed path, e.g. nyct%2Fgtfs-ace"),
     "TRANSIT_ROUTE_PRIMARY": (re.compile(r"^[A-Z0-9]$"), "one route letter or digit"),
-    "TRANSIT_ROUTE_FALLBACK": (re.compile(r"^[A-Z0-9]$"), "one route letter or digit"),
+    "TRANSIT_SUBWAY_FEED_EXTRA": (re.compile(r"^(nyct%2Fgtfs(-[a-z]+)?)?$"), "second MTA feed path (empty = off), e.g. nyct%2Fgtfs-bdfm"),
     "TRANSIT_LABEL_NORTH": (LABEL, "row label"),
     "TRANSIT_LABEL_SOUTH": (LABEL, "row label"),
     "TRANSIT_LABEL_BUS_WEST": (LABEL, "row label"),

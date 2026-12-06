@@ -16,9 +16,12 @@ struct Notice {
   uint8_t idx;
   uint8_t count;
 };
+// northRoutes/southRoutes: "" for a single-route row, or one route letter per
+// time in northRow/southRow ("AFA") when the row mixes routes (see main.cpp)
 void renderArrivals(Adafruit_GFX &gfx, const char *routeNorth,
                     const char *routeSouth, const char *northRow,
-                    const char *southRow, const char *busWestRow,
+                    const char *southRow, const char *northRoutes,
+                    const char *southRoutes, const char *busWestRow,
                     const char *busEastRow, const WeatherInfo *wx,
                     const Notice *note);
 void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,

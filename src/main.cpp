@@ -58,6 +58,10 @@ __attribute__((format(printf, 1, 2))) void logLine(const char *fmt, ...) {
 
 static const char *FEED_URL =
     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/" TRANSIT_SUBWAY_FEED;
+// Other lines that can stop here during service changes (site.h); "" = off
+static const char *EXTRA_FEED_PATH = TRANSIT_SUBWAY_FEED_EXTRA;
+static const char *EXTRA_FEED_URL =
+    "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/" TRANSIT_SUBWAY_FEED_EXTRA;
 // Stop ids are site config, injected at build time from environment
 // variables by scripts/site_env.py (see site.env.example), so the location
 // isn't in the repo.
@@ -65,7 +69,6 @@ static const char *FEED_URL =
 // Late nights the C stops running and the A runs local past this stop, so
 // A trains only appear at the home stop when they're actually stopping here
 static const char *ROUTE_PRIMARY = TRANSIT_ROUTE_PRIMARY;   // include/site.h
-static const char *ROUTE_FALLBACK = TRANSIT_ROUTE_FALLBACK;
 static const char *STOP_NORTH = TRANSIT_SUBWAY_STOP "N"; // Manhattan-bound
 static const char *STOP_SOUTH = TRANSIT_SUBWAY_STOP "S"; // Euclid Av-bound
 
@@ -94,6 +97,8 @@ static const char *BUS_URL_EAST =
 // every cycle).
 static const uint32_t REFRESH_MS = 5 * 1000;
 static const uint32_t BUS_REFRESH_MS = 30 * 1000;
+static const uint32_t EXTRA_REFRESH_MS = 30 * 1000;   // TRANSIT_SUBWAY_FEED_EXTRA
+static const uint32_t EXTRA_MAX_AGE_MS = 3 * 60 * 1000; // drop a cache this stale
 // How long each notice holds the bottom of the side column when several
 // are active (the zone only rotates when there is more than one). The
 // redraw gate below means the shown notice actually changes at most once a
@@ -133,14 +138,19 @@ GxEPD2_BW<GxEPD2_579_GDEY0579T93, GxEPD2_579_GDEY0579T93::HEIGHT>
 static const size_t MAX_ARRIVALS = 8;
 
 struct Arrivals {
-  time_t north[MAX_ARRIVALS]; // C train
+  time_t north[MAX_ARRIVALS]; // primary route (the C)
   size_t northCount;
   time_t south[MAX_ARRIVALS];
   size_t southCount;
-  time_t aNorth[MAX_ARRIVALS]; // A train (late-night local fallback)
-  size_t aNorthCount;
-  time_t aSouth[MAX_ARRIVALS];
-  size_t aSouthCount;
+  // Every other route stopping here, with its route id: the A when it runs
+  // local late nights, and rerouted lines like the F (from the extra feed).
+  // Shown only when the primary isn't running.
+  time_t oNorth[MAX_ARRIVALS];
+  char oNorthRoute[MAX_ARRIVALS][4];
+  size_t oNorthCount;
+  time_t oSouth[MAX_ARRIVALS];
+  char oSouthRoute[MAX_ARRIVALS][4];
+  size_t oSouthCount;
   time_t busWest[MAX_ARRIVALS];
   size_t busWestCount;
   time_t busEast[MAX_ARRIVALS];
@@ -157,6 +167,22 @@ struct EntityCtx {
 // Latest per-trip pairs for flight mode, refreshed on every good decode
 static PairList flightC, flightA, flightLirr;
 static time_t lirrFeedTs = 0; // newest LIRR realtime header timestamp seen
+
+// Like addArrival, keeping each time's route id alongside it
+static void addArrivalR(time_t *arr, char (*routes)[4], size_t *count, time_t t,
+                        const char *route) {
+  size_t slot = *count;
+  if (*count < MAX_ARRIVALS) {
+    (*count)++;
+  } else {
+    slot = 0;
+    for (size_t i = 1; i < MAX_ARRIVALS; i++)
+      if (arr[i] > arr[slot]) slot = i;
+    if (t >= arr[slot]) return;
+  }
+  arr[slot] = t;
+  snprintf(routes[slot], 4, "%s", route);
+}
 
 static void addArrival(time_t *arr, size_t *count, time_t t) {
   if (*count < MAX_ARRIVALS) {
@@ -183,8 +209,6 @@ static bool stopTimeUpdateCb(pb_istream_t *stream, const pb_field_t *field,
   // so route_id is already populated when we get here
   const char *route = ctx->tripUpdate->trip.route_id;
   bool isPrimary = strcmp(route, ROUTE_PRIMARY) == 0;
-  bool isFallback = strcmp(route, ROUTE_FALLBACK) == 0;
-  if (!isPrimary && !isFallback) return true;
 
   time_t t = 0;
   if (stu.has_arrival && stu.arrival.has_time) t = stu.arrival.time;
@@ -195,13 +219,15 @@ static bool stopTimeUpdateCb(pb_istream_t *stream, const pb_field_t *field,
   else if (strcmp(stu.stop_id, STOP_XFER_S) == 0) ctx->tXfer = t;
   else if (strcmp(stu.stop_id, STOP_AIRPORT_S) == 0) ctx->tAirport = t;
 
+  // Any route stopping here counts: the primary, the A running local late
+  // nights, or a line rerouted onto these tracks (service changes)
   Arrivals *a = ctx->arrivals;
   if (strcmp(stu.stop_id, STOP_NORTH) == 0) {
     if (isPrimary) addArrival(a->north, &a->northCount, t);
-    else addArrival(a->aNorth, &a->aNorthCount, t);
+    else addArrivalR(a->oNorth, a->oNorthRoute, &a->oNorthCount, t, route);
   } else if (strcmp(stu.stop_id, STOP_SOUTH) == 0) {
     if (isPrimary) addArrival(a->south, &a->southCount, t);
-    else addArrival(a->aSouth, &a->aSouthCount, t);
+    else addArrivalR(a->oSouth, a->oSouthRoute, &a->oSouthCount, t, route);
   }
   return true;
 }
@@ -222,9 +248,10 @@ static bool entityCb(pb_istream_t *stream, const pb_field_t *field,
   if (!pb_decode(stream, transit_realtime_FeedEntity_fields, &entity))
     return false;
   const char *route = entity.trip_update.trip.route_id;
-  if (strcmp(route, "C") == 0 && ctx.tHere && ctx.tXfer)
+  // flight-mode pairs (main feed only; the extra feed passes none)
+  if (fc->cPairs && strcmp(route, "C") == 0 && ctx.tHere && ctx.tXfer)
     pairAdd(fc->cPairs, ctx.tHere, ctx.tXfer);
-  if (strcmp(route, "A") == 0 && ctx.tXfer && ctx.tAirport)
+  if (fc->aPairs && strcmp(route, "A") == 0 && ctx.tXfer && ctx.tAirport)
     pairAdd(fc->aPairs, ctx.tXfer, ctx.tAirport);
   return true;
 }
@@ -551,28 +578,70 @@ static void drawHourly() {
   firstDraw = false;
 }
 
+// What one subway row shows. The primary (C) whenever any are coming;
+// otherwise every other route stopping here, soonest first (the A running
+// local late nights, a rerouted F...). If those are all one route the row
+// looks like a normal one with that route's bullet; if they mix, `letters`
+// carries one route letter per shown time ("AFA") and the row's bullet is
+// the next train's route.
+struct RowChoice {
+  char route[4];
+  time_t times[MAX_ARRIVALS]; // sorted, ghosts dropped (commute uses these)
+  size_t count;
+  char nums[48];   // "3,7,12"
+  char letters[4]; // "" or one letter per time in `nums`
+};
+
+static void chooseRow(const time_t *prim, size_t primCount, const time_t *oth,
+                      const char (*othRoutes)[4], size_t othCount,
+                      RowChoice *out) {
+  memset(out, 0, sizeof(*out));
+  snprintf(out->route, sizeof(out->route), "%s", ROUTE_PRIMARY);
+  if (primCount > 0 || othCount == 0) {
+    memcpy(out->times, prim, primCount * sizeof(time_t));
+    out->count = primCount;
+    formatRow(out->nums, sizeof(out->nums), prim, primCount);
+    return;
+  }
+  // Sort the other routes' times together, dropping ghost trips the same way
+  // timesToMinutes does, so the letters line up with the minutes shown
+  size_t idx[MAX_ARRIVALS];
+  for (size_t i = 0; i < othCount; i++) idx[i] = i;
+  std::sort(idx, idx + othCount, [&](size_t a, size_t b) { return oth[a] < oth[b]; });
+  time_t now = time(nullptr);
+  bool mixed = false;
+  size_t pos = 0, shown = 0;
+  for (size_t k = 0; k < othCount; k++) {
+    size_t i = idx[k];
+    if (oth[i] < now - LATE_TRAIN_GRACE_S) continue;
+    if (out->count == 0) snprintf(out->route, sizeof(out->route), "%s", othRoutes[i]);
+    else if (strcmp(othRoutes[i], out->route) != 0 && shown < 3) mixed = true;
+    out->times[out->count++] = oth[i];
+    if (shown < 3) {
+      time_t d = oth[i] - now;
+      pos += snprintf(out->nums + pos, sizeof(out->nums) - pos, "%s%d",
+                      shown ? "," : "", d > 0 ? (int)(d / 60) : 0);
+      out->letters[shown++] = othRoutes[i][0];
+    }
+  }
+  if (!mixed) out->letters[0] = '\0';
+}
+
 static void drawArrivals(const Arrivals &arrivals) {
-  // Show the C as long as any C trains are coming; when none are (late
-  // nights) fall back to the A, which only appears at this stop when it
-  // runs local. Each direction decides independently — around the service
-  // boundary the last C of the night can be southbound-only for a while.
-  const char *routeN = ROUTE_PRIMARY, *routeS = ROUTE_PRIMARY;
-  const time_t *north = arrivals.north, *south = arrivals.south;
-  size_t northCount = arrivals.northCount, southCount = arrivals.southCount;
-  if (northCount == 0 && arrivals.aNorthCount > 0) {
-    routeN = ROUTE_FALLBACK;
-    north = arrivals.aNorth;
-    northCount = arrivals.aNorthCount;
-  }
-  if (southCount == 0 && arrivals.aSouthCount > 0) {
-    routeS = ROUTE_FALLBACK;
-    south = arrivals.aSouth;
-    southCount = arrivals.aSouthCount;
-  }
+  // Each direction decides independently: around the C's service boundary
+  // the last C of the night can be southbound-only for a while.
+  RowChoice rn, rs;
+  chooseRow(arrivals.north, arrivals.northCount, arrivals.oNorth,
+            arrivals.oNorthRoute, arrivals.oNorthCount, &rn);
+  chooseRow(arrivals.south, arrivals.southCount, arrivals.oSouth,
+            arrivals.oSouthRoute, arrivals.oSouthCount, &rs);
+  const char *routeN = rn.route, *routeS = rs.route;
+  const time_t *north = rn.times;
+  size_t northCount = rn.count;
 
   char northRow[48], southRow[48], busWestRow[48], busEastRow[48];
-  formatRow(northRow, sizeof(northRow), north, northCount);
-  formatRow(southRow, sizeof(southRow), south, southCount);
+  snprintf(northRow, sizeof(northRow), "%s", rn.nums);
+  snprintf(southRow, sizeof(southRow), "%s", rs.nums);
   formatRow(busWestRow, sizeof(busWestRow), arrivals.busWest,
             arrivals.busWestCount);
   formatRow(busEastRow, sizeof(busEastRow), arrivals.busEast,
@@ -708,8 +777,9 @@ static void drawArrivals(const Arrivals &arrivals) {
   }
 
   char key[256];
-  snprintf(key, sizeof(key), "A|%s|%s|%s|%s|%s|%s|%s", routeN, routeS,
-           northRow, southRow, busWestRow, busEastRow, noteKey);
+  snprintf(key, sizeof(key), "A|%s|%s|%s|%s|%s|%s|%s|%s|%s", routeN, routeS,
+           northRow, southRow, rn.letters, rs.letters, busWestRow, busEastRow,
+           noteKey);
   if (!redrawDue(key)) return; // unchanged, too soon, or not yet stable
   markDrawn(key);
   LOGB("draw: arrivals %s", firstDraw ? "full" : "partial");
@@ -719,8 +789,9 @@ static void drawArrivals(const Arrivals &arrivals) {
 
   display.firstPage();
   do {
-    renderArrivals(display, routeN, routeS, northRow, southRow, busWestRow,
-                   busEastRow, &wx, noteCount ? &note : nullptr);
+    renderArrivals(display, routeN, routeS, northRow, southRow, rn.letters,
+                   rs.letters, busWestRow, busEastRow, &wx,
+                   noteCount ? &note : nullptr);
   } while (display.nextPage());
 
   firstDraw = false;
@@ -984,6 +1055,43 @@ void loop() {
   if (subwayOk) {
     flightC = cPairs;
     flightA = aPairs;
+  }
+
+  // Extra feed (other lines that may stop here during service changes, e.g.
+  // the F rerouted along the A/C) on its own 30 s cadence. Its trains at this
+  // stop are cached between fetches and merged in, like the buses; a cache
+  // older than EXTRA_MAX_AGE_MS is dropped rather than shown stale.
+  static Arrivals extraCache;
+  static uint32_t lastExtraFetch = 0, lastExtraOk = 0;
+  static bool extraEverOk = false;
+  if (EXTRA_FEED_PATH[0] &&
+      (lastExtraFetch == 0 || millis() - lastExtraFetch >= EXTRA_REFRESH_MS)) {
+    lastExtraFetch = millis();
+    Arrivals fresh;
+    memset(&fresh, 0, sizeof(fresh));
+    if (fetchUrl(EXTRA_FEED_URL) &&
+        decodeFeed(feedSink.buf, feedSink.len, &fresh, nullptr, nullptr)) {
+      if (!extraEverOk || fresh.oNorthCount + fresh.oSouthCount !=
+                              extraCache.oNorthCount + extraCache.oSouthCount)
+        LOGB("extra feed: %u other-line trains at this stop",
+             (unsigned)(fresh.oNorthCount + fresh.oSouthCount));
+      extraCache = fresh;
+      lastExtraOk = millis();
+      extraEverOk = true;
+    }
+  }
+  if (extraEverOk && millis() - lastExtraOk < EXTRA_MAX_AGE_MS) {
+    for (size_t i = 0; i < extraCache.oNorthCount; i++)
+      addArrivalR(arrivals.oNorth, arrivals.oNorthRoute, &arrivals.oNorthCount,
+                  extraCache.oNorth[i], extraCache.oNorthRoute[i]);
+    for (size_t i = 0; i < extraCache.oSouthCount; i++)
+      addArrivalR(arrivals.oSouth, arrivals.oSouthRoute, &arrivals.oSouthCount,
+                  extraCache.oSouth[i], extraCache.oSouthRoute[i]);
+    // a primary-route trip found only in the extra feed still counts as one
+    for (size_t i = 0; i < extraCache.northCount; i++)
+      addArrival(arrivals.north, &arrivals.northCount, extraCache.north[i]);
+    for (size_t i = 0; i < extraCache.southCount; i++)
+      addArrival(arrivals.south, &arrivals.southCount, extraCache.south[i]);
   }
 
   // LIRR only while flight mode is on, on its own 30 s timer (a turn-on

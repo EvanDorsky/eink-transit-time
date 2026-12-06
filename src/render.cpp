@@ -292,7 +292,7 @@ static void drawSideColumn(Adafruit_GFX &gfx, const WeatherInfo *wx,
 }
 
 // Small route bullet in front of one arrival time, for rows that mix routes
-static const int16_t MINI_BULLET_R = 13;
+static const int16_t MINI_BULLET_R = 16;
 static void drawMiniBullet(Adafruit_GFX &gfx, char letter, int16_t cx,
                            int16_t cy) {
   char s[2] = {letter, 0};

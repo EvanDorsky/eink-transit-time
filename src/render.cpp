@@ -7,8 +7,8 @@
 #include "fonts/HelveticaBold20pt7b.h"
 #include "fonts/HelveticaBold22pt7b.h"
 #include "fonts/HelveticaBold26pt7b.h"
-#include "fonts/HelveticaBold54pt7b.h"
-#include "fonts/HelveticaBold85pt7b.h"
+#include "fonts/HelveticaBold44pt7b.h"
+#include "fonts/HelveticaBold70pt7b.h"
 
 // Same values as GxEPD_BLACK / GxEPD_WHITE, redefined here so this file
 // compiles on the host without GxEPD2
@@ -419,10 +419,11 @@ void renderMessage(Adafruit_GFX &gfx, const char *msg) {
   gfx.print(msg);
 }
 
-// Commute mode: a giant route bullet, the minutes until the next three
-// trains ("7,12,19") and the same side column as arrivals mode. 54pt is the
-// largest digit face whose worst case "22,28,34" fits between the bullet
-// and the column.
+// Commute mode: a route bullet, the minutes until the next three trains
+// ("7,12,19") as large as they'll go, and the same side column as arrivals
+// mode. The bullet is kept modest so the times can be big: with it 96 px
+// wide, 70pt is the largest digit face whose worst case "22,28,34" (533 px)
+// fits between the bullet and the column.
 void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
                    const char *minutesText, const WeatherInfo *wx,
                    const Notice *note) {
@@ -430,12 +431,12 @@ void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
   gfx.setTextColor(K_BLACK);
 
   const int16_t cy = gfx.height() / 2; // 136
-  const int16_t bulletR = 95;
+  const int16_t bulletR = 48;
   const int16_t bulletCx = 16 + bulletR;
 
-  // route bullet at nearly full panel height, letter knocked out in white
+  // route bullet, letter knocked out in white
   gfx.fillCircle(bulletCx, cy, bulletR, K_BLACK);
-  gfx.setFont(&HelveticaBold85pt7b);
+  gfx.setFont(&HelveticaBold44pt7b);
   gfx.setTextColor(K_WHITE);
   int16_t tbx, tby;
   uint16_t tbw, tbh;
@@ -450,11 +451,11 @@ void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
   // right margin when there is no weather to show). Vertical centering
   // uses digit metrics only — commas descend below the baseline, and
   // including them in the box pushes the digits above center.
-  gfx.setFont(&HelveticaBold54pt7b);
+  gfx.setFont(&HelveticaBold70pt7b);
   gfx.getTextBounds("0", 0, 0, &tbx, &tby, &tbw, &tbh);
   int16_t baseline = cy - (int16_t)tbh / 2 - tby;
   gfx.getTextBounds(text, 0, 0, &tbx, &tby, &tbw, &tbh);
-  int16_t left = bulletCx + bulletR;
+  int16_t left = bulletCx + bulletR + 12; // keep a gap to the bullet
   int16_t right = gfx.width() - ((wx && wx->valid) ? WX_COL_W : 20);
   gfx.setCursor(left + (right - left - (int16_t)tbw) / 2 - tbx, baseline);
   gfx.print(text);

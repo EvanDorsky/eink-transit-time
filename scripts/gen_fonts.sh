@@ -19,13 +19,13 @@ for size in 11 14 20 22 26 32; do
 done
 
 # commute-mode minute list ("22,28,34") beside the side column: comma+digits.
-# 70pt is the largest whose worst case fits beside the 96 px bullet.
+# 70pt is the largest whose worst case fits beside the 112 px bullet.
 FONTCONVERT_FACE=1 FONTCONVERT_NAME=HelveticaBold \
   "$BIN" Helvetica.ttc 70 44 57 > "$OUT_DIR/HelveticaBold70pt7b.h"
 echo "generated $OUT_DIR/HelveticaBold70pt7b.h"
-# Commute bullet letter: the route's letter or number at 44pt (~62 px tall in
-# the 96 px bullet). Chars 48-90 = 0-9 and A-Z, so any subway route can be
+# Commute bullet letter: the route's letter or number at 48pt (~68 px tall in
+# the 112 px bullet). Chars 48-90 = 0-9 and A-Z, so any subway route can be
 # shown; the few punctuation marks in between cost almost nothing
 FONTCONVERT_FACE=1 FONTCONVERT_NAME=HelveticaBold \
-  "$BIN" Helvetica.ttc 44 48 90 > "$OUT_DIR/HelveticaBold44pt7b.h"
-echo "generated $OUT_DIR/HelveticaBold44pt7b.h"
+  "$BIN" Helvetica.ttc 48 48 90 > "$OUT_DIR/HelveticaBold48pt7b.h"
+echo "generated $OUT_DIR/HelveticaBold48pt7b.h"

@@ -7,7 +7,7 @@
 #include "fonts/HelveticaBold20pt7b.h"
 #include "fonts/HelveticaBold22pt7b.h"
 #include "fonts/HelveticaBold26pt7b.h"
-#include "fonts/HelveticaBold44pt7b.h"
+#include "fonts/HelveticaBold48pt7b.h"
 #include "fonts/HelveticaBold70pt7b.h"
 
 // Same values as GxEPD_BLACK / GxEPD_WHITE, redefined here so this file
@@ -421,7 +421,7 @@ void renderMessage(Adafruit_GFX &gfx, const char *msg) {
 
 // Commute mode: a route bullet, the minutes until the next three trains
 // ("7,12,19") as large as they'll go, and the same side column as arrivals
-// mode. The bullet is kept modest so the times can be big: with it 96 px
+// mode. The bullet is kept modest so the times can be big: with it 112 px
 // wide, 70pt is the largest digit face whose worst case "22,28,34" (533 px)
 // fits between the bullet and the column.
 void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
@@ -431,12 +431,12 @@ void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
   gfx.setTextColor(K_BLACK);
 
   const int16_t cy = gfx.height() / 2; // 136
-  const int16_t bulletR = 48;
-  const int16_t bulletCx = 16 + bulletR;
+  const int16_t bulletR = 56;
+  const int16_t bulletCx = 12 + bulletR;
 
   // route bullet, letter knocked out in white
   gfx.fillCircle(bulletCx, cy, bulletR, K_BLACK);
-  gfx.setFont(&HelveticaBold44pt7b);
+  gfx.setFont(&HelveticaBold48pt7b);
   gfx.setTextColor(K_WHITE);
   int16_t tbx, tby;
   uint16_t tbw, tbh;
@@ -455,7 +455,7 @@ void renderCommute(Adafruit_GFX &gfx, const char *routeLetter,
   gfx.getTextBounds("0", 0, 0, &tbx, &tby, &tbw, &tbh);
   int16_t baseline = cy - (int16_t)tbh / 2 - tby;
   gfx.getTextBounds(text, 0, 0, &tbx, &tby, &tbw, &tbh);
-  int16_t left = bulletCx + bulletR + 12; // keep a gap to the bullet
+  int16_t left = bulletCx + bulletR + 10; // keep a gap to the bullet
   int16_t right = gfx.width() - ((wx && wx->valid) ? WX_COL_W : 20);
   gfx.setCursor(left + (right - left - (int16_t)tbw) / 2 - tbx, baseline);
   gfx.print(text);

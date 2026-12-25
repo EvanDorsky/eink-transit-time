@@ -13,6 +13,7 @@
 #include "secrets.h"
 #include "log.h"
 #include "mqtt.h"
+#include "holidays.h"
 #include "flight.h"
 #include "site.h"
 #include "weather.h"
@@ -498,7 +499,8 @@ static void formatRow(char *out, size_t outLen, const time_t *arr,
 
 // Commute mode: within the configured window (weekday mornings by
 // default), the panel shows only the route bullet and minutes to the next
-// Manhattan-bound train. Window is set from HA over MQTT (see mqtt.h).
+// Manhattan-bound train. Window is set from HA over MQTT (see mqtt.h). Never
+// on a holiday (include/holidays.h).
 static bool commuteActiveNow() {
   CommuteConfig cfg = mqttGetCommuteConfig();
   if (!cfg.enabled) return false;
@@ -506,6 +508,7 @@ static bool commuteActiveNow() {
   struct tm lt;
   localtime_r(&now, &lt);
   if (!((cfg.daysMask >> lt.tm_wday) & 1)) return false;
+  if (isCommuteHoliday(lt)) return false;
   return lt.tm_hour >= cfg.startHour && lt.tm_hour < cfg.endHour;
 }
 
